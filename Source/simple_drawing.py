@@ -72,6 +72,7 @@ class DrawingApp:
             max_undo_steps=self.MAX_UNDO_STEPS,
         )
         self.tk_canvas_img = None
+        self.ui_font = "Segoe UI" if sys.platform == "win32" else "DejaVu Sans"
 
         self._init_styles()
         self._build_ui()
@@ -132,14 +133,15 @@ class DrawingApp:
         self.style.configure("TLabelframe", background="#f3f4f6")
         self.style.configure(
             "TLabelframe.Label",
-            font=("Segoe UI", 9, "bold"),
+            font=(self.ui_font, 9, "bold"),
             background="#f3f4f6",
             foreground="#1f2937",
         )
-        self.style.configure("TButton", font=("Segoe UI", 9), padding=(5, 2))
-        self.style.configure("Toolbutton", font=("Segoe UI", 9), padding=(4, 2))
-        self.style.configure("Primary.TButton", font=("Segoe UI", 9, "bold"), foreground="#0d47a1", padding=(5, 2))
-        self.style.configure("Danger.TButton", font=("Segoe UI", 9), foreground="#b71c1c", padding=(5, 2))
+        self.style.configure("TButton", font=(self.ui_font, 9), padding=(5, 2))
+        self.style.configure("Toolbutton", font=(self.ui_font, 9), padding=(4, 2))
+        self.style.configure("Primary.TButton", font=(self.ui_font, 9, "bold"), foreground="#0d47a1", padding=(5, 2))
+        self.style.configure("Danger.TButton", font=(self.ui_font, 9), foreground="#b71c1c", padding=(5, 2))
+        self.style.configure("Horizontal.TScale", sliderthickness=18, sliderlength=18)
 
     def _build_ui(self) -> None:
         main = ttk.Frame(self.root, padding=10)
@@ -159,10 +161,9 @@ class DrawingApp:
         self.canvas.pack(fill="both", expand=True)
         self.canvas.bind("<Configure>", self._on_canvas_resize)
 
-        # Sized wide enough so sidebar controls never clip horizontally
+        # Right side: Sidebar container sized to fit font metrics on any platform
         sidebar = ttk.Frame(main, width=250)
         sidebar.pack(side="right", fill="y")
-        sidebar.pack_propagate(False)
 
         self.tool_var = tk.StringVar(value="Pencil")
         self.status = tk.StringVar()
@@ -295,10 +296,20 @@ class DrawingApp:
         self.slider.pack(fill="x", pady=1)
         self._update_size_preview()
 
+        # Ensure sidebar never clips controls under cross-platform font metrics
+        sidebar.update_idletasks()
+        sidebar_req_w = max(250, sidebar.winfo_reqwidth())
+        sidebar_req_h = sidebar.winfo_reqheight()
+        sidebar.configure(width=sidebar_req_w)
+        sidebar.pack_propagate(False)
+        target_h = max(700, sidebar_req_h + 60)
+        if target_h > 700:
+            self.root.geometry(f"1060x{target_h}")
+
         # 5. Status Bar
         status_bar = ttk.Frame(self.root, relief="sunken", padding=(8, 4))
         status_bar.pack(fill="x", side="bottom")
-        ttk.Label(status_bar, textvariable=self.status, font=("Segoe UI", 9)).pack(side="left")
+        ttk.Label(status_bar, textvariable=self.status, font=(self.ui_font, 9)).pack(side="left")
 
         self.canvas.bind("<Button-1>", self.start)
         self.canvas.bind("<B1-Motion>", self.drag)
