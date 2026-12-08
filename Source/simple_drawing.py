@@ -1,11 +1,21 @@
+"""Interactive Tkinter desktop drawing application backed by CanvasDocument."""
+
+from __future__ import annotations
+
 import ctypes
-import os
 import sys
 import tkinter as tk
 from tkinter import colorchooser, filedialog, messagebox, ttk
 
+from canvas_engine import (
+    CanvasDocument,
+    clamp_brush_size,
+    dab_bounds,
+    triangle_vertices,
+)
+
 try:
-    from PIL import Image, ImageDraw, ImageTk
+    from PIL import ImageTk
 except ModuleNotFoundError:
     print("\n" + "=" * 60)
     print("[Error] 'Pillow' is not installed in your current Python environment.")
@@ -15,14 +25,18 @@ except ModuleNotFoundError:
     print("=" * 60 + "\n")
     sys.exit(1)
 
-# Windows DPI Awareness
-try:
-    ctypes.windll.shcore.SetProcessDpiAwareness(1)
-except (AttributeError, OSError):
+
+def enable_windows_dpi_awareness() -> None:
+    """Enable per-monitor/system DPI awareness on Windows when available."""
+    if sys.platform != "win32":
+        return
     try:
-        ctypes.windll.user32.SetProcessDPIAware()
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except (AttributeError, OSError):
-        pass
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except (AttributeError, OSError):
+            pass
 
 
 class DrawingApp:
@@ -35,7 +49,7 @@ class DrawingApp:
         "#8e24aa", "#d81b60", "#795548", "#ffffff",
     ]
 
-    def __init__(self, root):
+    def __init__(self, root: tk.Tk) -> None:
         self.root = root
         root.title("Simple Drawing App")
         root.geometry("1060x700")
@@ -45,28 +59,69 @@ class DrawingApp:
 
         self.tool = "Pencil"
         self.color = "#000000"
-        self.bg_color = "#ffffff"
         self.size = 3
 
         self.start_x = self.start_y = None
         self.last_x = self.last_y = None
         self.preview = None
 
-        # Layered Image Buffer: Transparent drawing layer composited onto background
-        self.width = 1600
-        self.height = 1200
-        self.drawing_layer = Image.new("RGBA", (self.width, self.height), (0, 0, 0, 0))
-        self.draw = ImageDraw.Draw(self.drawing_layer)
-
-        self.undo_stack = []
-        self.redo_stack = []
+        self.document = CanvasDocument(
+            width=1600,
+            height=1200,
+            bg_color="#ffffff",
+            max_undo_steps=self.MAX_UNDO_STEPS,
+        )
         self.tk_canvas_img = None
 
         self._init_styles()
         self._build_ui()
         self._bind_shortcuts()
 
-    def _init_styles(self):
+    @property
+    def width(self) -> int:
+        return self.document.width
+
+    @width.setter
+    def width(self, value: int) -> None:
+        self.document.width = value
+
+    @property
+    def height(self) -> int:
+        return self.document.height
+
+    @height.setter
+    def height(self, value: int) -> None:
+        self.document.height = value
+
+    @property
+    def bg_color(self) -> str:
+        return self.document.bg_color
+
+    @bg_color.setter
+    def bg_color(self, value: str) -> None:
+        self.document.bg_color = value
+
+    @property
+    def drawing_layer(self):
+        return self.document.layer
+
+    @drawing_layer.setter
+    def drawing_layer(self, value) -> None:
+        self.document.layer = value
+
+    @property
+    def draw(self):
+        return self.document.draw
+
+    @property
+    def undo_stack(self):
+        return self.document.undo_stack
+
+    @property
+    def redo_stack(self):
+        return self.document.redo_stack
+
+    def _init_styles(self) -> None:
         self.style = ttk.Style()
         try:
             self.style.theme_use("clam")
@@ -86,11 +141,10 @@ class DrawingApp:
         self.style.configure("Primary.TButton", font=("Segoe UI", 9, "bold"), foreground="#0d47a1", padding=(5, 2))
         self.style.configure("Danger.TButton", font=("Segoe UI", 9), foreground="#b71c1c", padding=(5, 2))
 
-    def _build_ui(self):
+    def _build_ui(self) -> None:
         main = ttk.Frame(self.root, padding=10)
         main.pack(fill="both", expand=True)
 
-        # Left side: Canvas frame
         canvas_frame = ttk.Frame(main)
         canvas_frame.pack(side="left", fill="both", expand=True, padx=(0, 10))
 
@@ -105,7 +159,7 @@ class DrawingApp:
         self.canvas.pack(fill="both", expand=True)
         self.canvas.bind("<Configure>", self._on_canvas_resize)
 
-        # Right side: Sidebar container (sized wide enough so controls never clip)
+        # Sized wide enough so sidebar controls never clip horizontally
         sidebar = ttk.Frame(main, width=250)
         sidebar.pack(side="right", fill="y")
         sidebar.pack_propagate(False)
@@ -114,7 +168,7 @@ class DrawingApp:
         self.status = tk.StringVar()
         self.update_status()
 
-        # ==================== 1. Primary Actions (Always at Top) ====================
+        # 1. File & Actions
         actions_group = ttk.LabelFrame(sidebar, text=" File & Actions ", padding=4)
         actions_group.pack(fill="x", pady=(0, 4))
 
@@ -141,7 +195,7 @@ class DrawingApp:
             command=self.clear,
         ).pack(fill="x", pady=1)
 
-        # ==================== 2. Tools & Shapes ====================
+        # 2. Tools & Shapes
         tools_group = ttk.LabelFrame(sidebar, text=" Tools & Shapes ", padding=4)
         tools_group.pack(fill="x", pady=(0, 4))
 
@@ -166,20 +220,17 @@ class DrawingApp:
         tools_group.columnconfigure(0, weight=1)
         tools_group.columnconfigure(1, weight=1)
 
-        # ==================== 3. Quick Color Palette ====================
+        # 3. Quick Color Palette
         color_group = ttk.LabelFrame(sidebar, text=" Colors ", padding=4)
         color_group.pack(fill="x", pady=(0, 4))
 
-        # Current Color indicator header
         cur_color_frame = ttk.Frame(color_group)
         cur_color_frame.pack(fill="x", pady=(0, 2))
         ttk.Label(cur_color_frame, text="Active Pen:").pack(side="left")
         self.pen_swatch = tk.Label(cur_color_frame, width=3, height=1, bg=self.color, relief="solid", bd=1)
         self.pen_swatch.pack(side="left", padx=6)
-
         ttk.Button(cur_color_frame, text="More...", command=self.pick_color).pack(side="right")
 
-        # 6x2 Quick Swatch Grid
         palette_frame = ttk.Frame(color_group)
         palette_frame.pack(fill="x", pady=1)
         self.swatch_buttons = {}
@@ -203,7 +254,6 @@ class DrawingApp:
 
         self._highlight_active_swatch()
 
-        # Background color selection
         bg_frame = ttk.Frame(color_group)
         bg_frame.pack(fill="x", pady=(2, 0))
         ttk.Label(bg_frame, text="Canvas BG:").pack(side="left")
@@ -211,7 +261,7 @@ class DrawingApp:
         self.bg_swatch.pack(side="left", padx=6)
         ttk.Button(bg_frame, text="Change BG", command=self.pick_bg_color).pack(side="right")
 
-        # ==================== 4. Brush Size ====================
+        # 4. Brush Size
         brush_group = ttk.LabelFrame(sidebar, text=" Brush Size ", padding=4)
         brush_group.pack(fill="x", pady=(0, 2))
 
@@ -224,7 +274,6 @@ class DrawingApp:
         self.size_preview = tk.Canvas(size_info, width=44, height=44, bg="#f3f4f6", highlightthickness=0)
         self.size_preview.pack(side="right")
 
-        # Preset size pills
         presets_frame = ttk.Frame(brush_group)
         presets_frame.pack(fill="x", pady=(2, 3))
         for p_size in (2, 5, 10, 20):
@@ -246,17 +295,16 @@ class DrawingApp:
         self.slider.pack(fill="x", pady=1)
         self._update_size_preview()
 
-        # ==================== 5. Status Bar ====================
+        # 5. Status Bar
         status_bar = ttk.Frame(self.root, relief="sunken", padding=(8, 4))
         status_bar.pack(fill="x", side="bottom")
         ttk.Label(status_bar, textvariable=self.status, font=("Segoe UI", 9)).pack(side="left")
 
-        # Canvas Mouse Bindings
         self.canvas.bind("<Button-1>", self.start)
         self.canvas.bind("<B1-Motion>", self.drag)
         self.canvas.bind("<ButtonRelease-1>", self.release)
 
-    def _bind_shortcuts(self):
+    def _bind_shortcuts(self) -> None:
         self.root.bind("<Control-z>", self._handle_ctrl_z)
         self.root.bind("<Control-Z>", self._handle_ctrl_z)
         self.root.bind("<Control-y>", lambda e: self.redo())
@@ -265,107 +313,76 @@ class DrawingApp:
         self.root.bind("<Control-S>", lambda e: self.save())
         self.root.bind("<Control-n>", lambda e: self.clear())
         self.root.bind("<Control-N>", lambda e: self.clear())
+        self.root.bind("<Escape>", lambda e: self._reset_interaction())
 
-    def _handle_ctrl_z(self, event):
-        # Treat Ctrl+Shift+Z as Redo while preserving Ctrl+Z (including with CapsLock) as Undo
+    def _handle_ctrl_z(self, event) -> None:
+        # Treat Ctrl+Shift+Z as Redo while preserving Ctrl+Z (even with CapsLock) as Undo
         if event.state & 0x1:
             self.redo()
         else:
             self.undo()
 
-    def _reset_interaction(self):
+    def _reset_interaction(self) -> None:
         if self.preview is not None:
             self.canvas.delete(self.preview)
             self.preview = None
         self.start_x = self.start_y = None
         self.last_x = self.last_y = None
 
-    def _ensure_layer_size(self, min_w, min_h):
-        if min_w <= self.width and min_h <= self.height:
-            return
-        new_w = max(self.width, min_w + 400)
-        new_h = max(self.height, min_h + 400)
-        new_layer = Image.new("RGBA", (new_w, new_h), (0, 0, 0, 0))
-        new_layer.paste(self.drawing_layer, (0, 0))
-        self.drawing_layer = new_layer
-        self.draw = ImageDraw.Draw(self.drawing_layer)
-        self.width, self.height = new_w, new_h
+    def _ensure_layer_size(self, min_w: int, min_h: int) -> None:
+        self.document.ensure_size(min_w, min_h)
 
-    def _on_canvas_resize(self, event):
+    def _on_canvas_resize(self, event) -> None:
         self._ensure_layer_size(event.width, event.height)
 
-    def _push_undo(self):
-        self.undo_stack.append((self.drawing_layer.copy(), self.bg_color))
-        if len(self.undo_stack) > self.MAX_UNDO_STEPS:
-            self.undo_stack.pop(0)
-        self.redo_stack.clear()
+    def _push_undo(self) -> None:
+        self.document.push_undo()
 
-    def _restore_snapshot(self, layer, bg_color):
-        target_w = max(self.width, layer.width)
-        target_h = max(self.height, layer.height)
-        if layer.size != (target_w, target_h):
-            expanded = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
-            expanded.paste(layer, (0, 0))
-            self.drawing_layer = expanded
-        else:
-            self.drawing_layer = layer
-
-        self.width, self.height = self.drawing_layer.size
-        self.draw = ImageDraw.Draw(self.drawing_layer)
-        self.bg_color = bg_color
+    def _sync_after_document_restore(self) -> None:
         self.canvas.configure(bg=self.bg_color)
         self.bg_swatch.configure(bg=self.bg_color)
         self._refresh_canvas_display()
         self._update_size_preview()
         self.update_status()
 
-    def undo(self):
-        if not self.undo_stack:
-            return
+    def undo(self) -> None:
         self._reset_interaction()
-        self.redo_stack.append((self.drawing_layer.copy(), self.bg_color))
-        layer, bg_color = self.undo_stack.pop()
-        self._restore_snapshot(layer, bg_color)
+        if self.document.undo():
+            self._sync_after_document_restore()
 
-    def redo(self):
-        if not self.redo_stack:
-            return
+    def redo(self) -> None:
         self._reset_interaction()
-        self.undo_stack.append((self.drawing_layer.copy(), self.bg_color))
-        layer, bg_color = self.redo_stack.pop()
-        self._restore_snapshot(layer, bg_color)
+        if self.document.redo():
+            self._sync_after_document_restore()
 
-    def _refresh_canvas_display(self):
+    def _refresh_canvas_display(self) -> None:
         self.canvas.delete("all")
-        # Composite transparent drawing layer onto current canvas background
-        composite = Image.new("RGB", (self.width, self.height), self.bg_color)
-        composite.paste(self.drawing_layer, (0, 0), self.drawing_layer)
+        composite = self.document.composite_rgb()
         self.tk_canvas_img = ImageTk.PhotoImage(composite)
         self.canvas.create_image(0, 0, image=self.tk_canvas_img, anchor="nw")
 
-    def _on_tool_change(self):
+    def _on_tool_change(self) -> None:
         self._reset_interaction()
         self.tool = self.tool_var.get()
         self._update_size_preview()
         self.update_status()
 
-    def _update_size_preview(self):
+    def _update_size_preview(self) -> None:
         self.size_preview.delete("all")
         cx, cy = 22, 22
         fill_col = self.bg_color if self.tool == "Eraser" else self.color
         if self.size == 1:
             self.size_preview.create_oval(cx, cy, cx + 1, cy + 1, fill=fill_col, outline="#475569")
         else:
-            r0 = (self.size - 1) // 2
-            r1 = self.size // 2
-            self.size_preview.create_oval(cx - r0, cy - r0, cx + r1, cy + r1, fill=fill_col, outline="#475569")
+            x0, y0, x1, y1 = dab_bounds(cx, cy, self.size)
+            self.size_preview.create_oval(x0, y0, x1, y1, fill=fill_col, outline="#475569")
 
-    def update_status(self):
+    def update_status(self) -> None:
         self.status.set(
             f"Tool: {self.tool}  |  Size: {self.size}px  |  Pen: {self.color}  |  Canvas: {self.bg_color}"
         )
 
-    def _highlight_active_swatch(self):
+    def _highlight_active_swatch(self) -> None:
         active_key = self.color.lower()
         for hex_key, btn in self.swatch_buttons.items():
             if hex_key == active_key:
@@ -373,33 +390,27 @@ class DrawingApp:
             else:
                 btn.configure(relief="ridge", bd=2)
 
-    def select_color(self, hex_code):
+    def select_color(self, hex_code: str) -> None:
         self.color = hex_code
         self.pen_swatch.configure(bg=hex_code)
         self._highlight_active_swatch()
         self._update_size_preview()
         self.update_status()
 
-    def pick_color(self):
-        # Pass parent=self.root so the dialog always renders in front
+    def pick_color(self) -> None:
         c = colorchooser.askcolor(parent=self.root, title="Choose Pen Color", initialcolor=self.color)[1]
         if c:
             self.select_color(c)
 
-    def pick_bg_color(self):
-        # Pass parent=self.root so the dialog always renders in front
+    def pick_bg_color(self) -> None:
         c = colorchooser.askcolor(parent=self.root, title="Choose Canvas Background Color", initialcolor=self.bg_color)[1]
         if c and c.lower() != self.bg_color.lower():
             self._push_undo()
-            self.bg_color = c
-            self.canvas.configure(bg=c)
-            self.bg_swatch.configure(bg=c)
-            self._refresh_canvas_display()
-            self._update_size_preview()
-            self.update_status()
+            self.document.bg_color = c
+            self._sync_after_document_restore()
 
-    def change_size(self, value):
-        new_size = max(1, min(40, round(float(value))))
+    def change_size(self, value) -> None:
+        new_size = clamp_brush_size(value)
         self.size = new_size
         try:
             if abs(float(self.slider.get()) - new_size) >= 0.5:
@@ -415,20 +426,16 @@ class DrawingApp:
             return self.bg_color, (0, 0, 0, 0)
         return self.color, self.color
 
-    def _draw_dab(self, x, y, canvas_col, draw_col, draw_on_canvas=True):
-        if self.size <= 1:
-            if draw_on_canvas:
-                self.canvas.create_rectangle(x, y, x, y, fill=canvas_col, outline=canvas_col)
-            self.draw.point([(x, y)], fill=draw_col)
-            return
-
-        r0 = (self.size - 1) // 2
-        r1 = self.size // 2
+    def _draw_dab(self, x: int, y: int, canvas_col: str, draw_col, draw_on_canvas: bool = True) -> None:
         if draw_on_canvas:
-            self.canvas.create_oval(x - r0, y - r0, x + r1, y + r1, fill=canvas_col, outline=canvas_col)
-        self.draw.ellipse([x - r0, y - r0, x + r1, y + r1], fill=draw_col, outline=draw_col)
+            if self.size <= 1:
+                self.canvas.create_rectangle(x, y, x, y, fill=canvas_col, outline=canvas_col)
+            else:
+                x0, y0, x1, y1 = dab_bounds(x, y, self.size)
+                self.canvas.create_oval(x0, y0, x1, y1, fill=canvas_col, outline=canvas_col)
+        self.document.draw_dab(x, y, self.size, draw_col)
 
-    def start(self, event):
+    def start(self, event) -> None:
         if self.preview is not None:
             self.canvas.delete(self.preview)
             self.preview = None
@@ -441,7 +448,7 @@ class DrawingApp:
             canvas_col, draw_col = self._active_stroke_colors()
             self._draw_dab(event.x, event.y, canvas_col, draw_col)
 
-    def drag(self, event):
+    def drag(self, event) -> None:
         if self.start_x is None or self.start_y is None or self.last_x is None or self.last_y is None:
             return
 
@@ -456,13 +463,14 @@ class DrawingApp:
                 width=self.size,
                 capstyle="round",
             )
-            self.draw.line(
-                [(self.last_x, self.last_y), (event.x, event.y)],
-                fill=draw_col,
-                width=self.size,
+            self.document.draw_stroke_segment(
+                self.last_x,
+                self.last_y,
+                event.x,
+                event.y,
+                self.size,
+                draw_col,
             )
-            if self.size > 1:
-                self._draw_dab(event.x, event.y, canvas_col, draw_col, draw_on_canvas=False)
             self.last_x, self.last_y = event.x, event.y
             return
 
@@ -489,16 +497,12 @@ class DrawingApp:
                 outline=self.color, width=self.size,
             )
         elif self.tool == "Triangle":
-            pts = [
-                self.start_x, event.y,
-                (self.start_x + event.x) / 2, self.start_y,
-                event.x, event.y,
-            ]
+            flat_pts = [coord for pt in triangle_vertices(self.start_x, self.start_y, event.x, event.y) for coord in pt]
             self.preview = self.canvas.create_polygon(
-                pts, outline=self.color, fill="", width=self.size, joinstyle="round",
+                flat_pts, outline=self.color, fill="", width=self.size, joinstyle="round",
             )
 
-    def release(self, event):
+    def release(self, event) -> None:
         if self.start_x is None or self.start_y is None:
             self._reset_interaction()
             return
@@ -507,7 +511,7 @@ class DrawingApp:
         self._reset_interaction()
 
         if self.tool in ("Pencil", "Eraser"):
-            # Periodically bake accumulated canvas items into a single image layer to keep Tk responsive
+            # Periodically bake accumulated canvas items into a single raster image to keep Tk responsive
             if len(self.canvas.find_all()) > 500:
                 self._refresh_canvas_display()
             return
@@ -516,44 +520,21 @@ class DrawingApp:
         if event.x == start_x and event.y == start_y:
             return
 
+        shape_drawers = {
+            "Line": self.document.draw_line,
+            "Rectangle": self.document.draw_rectangle,
+            "Circle": self.document.draw_circle,
+            "Triangle": self.document.draw_triangle,
+        }
+        drawer = shape_drawers.get(self.tool)
+        if drawer is None:
+            return
+
         self._push_undo()
-
-        if self.tool == "Line":
-            self.draw.line([(start_x, start_y), (event.x, event.y)], fill=self.color, width=self.size)
-            if self.size > 1:
-                self._draw_dab(start_x, start_y, self.color, self.color, draw_on_canvas=False)
-                self._draw_dab(event.x, event.y, self.color, self.color, draw_on_canvas=False)
-        elif self.tool == "Rectangle":
-            x0, y0 = min(start_x, event.x), min(start_y, event.y)
-            x1, y1 = max(start_x, event.x), max(start_y, event.y)
-            r0 = (self.size - 1) // 2
-            r1 = self.size // 2
-            self.draw.rectangle([x0 - r0, y0 - r0, x1 + r1, y1 + r1], outline=self.color, width=self.size)
-        elif self.tool == "Circle":
-            x0, y0 = min(start_x, event.x), min(start_y, event.y)
-            x1, y1 = max(start_x, event.x), max(start_y, event.y)
-            r0 = (self.size - 1) // 2
-            r1 = self.size // 2
-            self.draw.ellipse([x0 - r0, y0 - r0, x1 + r1, y1 + r1], outline=self.color, width=self.size)
-        elif self.tool == "Triangle":
-            int_pts = [
-                (int(start_x), int(event.y)),
-                (int(round((start_x + event.x) / 2)), int(start_y)),
-                (int(event.x), int(event.y)),
-            ]
-            if self.size <= 1:
-                self.draw.polygon(int_pts, outline=self.color, width=1)
-            else:
-                self.draw.line(
-                    [int_pts[0], int_pts[1], int_pts[2], int_pts[0]],
-                    fill=self.color,
-                    width=self.size,
-                    joint="curve",
-                )
-
+        drawer(start_x, start_y, event.x, event.y, self.size, self.color)
         self._refresh_canvas_display()
 
-    def clear(self):
+    def clear(self) -> None:
         has_artwork = self.drawing_layer.getbbox() is not None
         if has_artwork and not messagebox.askyesno(
             "Clear Canvas",
@@ -566,11 +547,10 @@ class DrawingApp:
         if has_artwork:
             self._push_undo()
         self.canvas.delete("all")
-        self.drawing_layer = Image.new("RGBA", (self.width, self.height), (0, 0, 0, 0))
-        self.draw = ImageDraw.Draw(self.drawing_layer)
+        self.tk_canvas_img = None
+        self.document.clear_layer()
 
-    def save(self):
-        # Pass parent=self.root so file dialog always renders in front
+    def save(self) -> None:
         filepath = filedialog.asksaveasfilename(
             parent=self.root,
             title="Save Drawing",
@@ -587,33 +567,11 @@ class DrawingApp:
         if not filepath:
             return
 
-        norm_path = os.path.abspath(os.path.normpath(filepath))
-        valid_extensions = {".png", ".jpg", ".jpeg", ".bmp"}
-        _, ext = os.path.splitext(norm_path.lower())
-        if ext not in valid_extensions:
-            norm_path += ".png"
-            ext = ".png"
-
         try:
             self.root.update_idletasks()
             w = max(10, self.canvas.winfo_width())
             h = max(10, self.canvas.winfo_height())
-            self._ensure_layer_size(w, h)
-
-            # Composite drawing layer onto canvas background color
-            composite = Image.new("RGB", (self.width, self.height), self.bg_color)
-            composite.paste(self.drawing_layer, (0, 0), self.drawing_layer)
-
-            crop_w = min(w, self.width)
-            crop_h = min(h, self.height)
-            export_img = composite.crop((0, 0, crop_w, crop_h))
-
-            if ext in (".jpg", ".jpeg"):
-                if export_img.mode != "RGB":
-                    export_img = export_img.convert("RGB")
-                export_img.save(norm_path, "JPEG", quality=95)
-            else:
-                export_img.save(norm_path)
+            norm_path = self.document.export_image(filepath, w, h)
 
             messagebox.showinfo(
                 "Saved",
@@ -628,7 +586,12 @@ class DrawingApp:
             )
 
 
-if __name__ == "__main__":
+def main() -> None:
+    enable_windows_dpi_awareness()
     root = tk.Tk()
     DrawingApp(root)
     root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

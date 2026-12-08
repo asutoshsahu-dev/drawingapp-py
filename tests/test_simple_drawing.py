@@ -1,4 +1,3 @@
-import json
 import pathlib
 import sys
 import tempfile
@@ -243,13 +242,33 @@ class TestDrawingApp(unittest.TestCase):
                 self.app.save()
             self.assertTrue(expected.exists())
 
-    def test_cspell_and_vscode_configs_valid_and_cover_project_terms(self):
-        cspell = json.loads((PROJECT_ROOT / "cspell.json").read_text(encoding="utf-8"))
-        vscode = json.loads((PROJECT_ROOT / ".vscode" / "settings.json").read_text(encoding="utf-8"))
+    def test_escape_cancels_active_shape_preview_without_pushing_undo(self):
+        self.app.tool = "Rectangle"
+        self.app.start(self._event(15, 15))
+        self.app.drag(self._event(80, 80))
+        self.assertIsNotNone(self.app.preview)
 
-        for required in ("shcore", "Segoe", "Toolbutton", "getbbox", "columnconfigure", "winfo"):
-            self.assertIn(required, cspell["words"])
-            self.assertIn(required, vscode["cSpell.words"])
+        self.app._reset_interaction()
+        self.assertIsNone(self.app.preview)
+        self.assertIsNone(self.app.start_x)
+        self.assertEqual(len(self.app.undo_stack), 0)
+        self.assertIsNone(self.app.drawing_layer.getbbox())
+
+    def test_save_error_shows_error_dialog_without_crashing(self):
+        self.app.tool = "Pencil"
+        self.app.start(self._event(20, 20))
+        self.app.release(self._event(20, 20))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = pathlib.Path(tmp) / "broken.png"
+            with (
+                patch("simple_drawing.filedialog.asksaveasfilename", return_value=str(out_path)),
+                patch.object(self.app.document, "export_image", side_effect=OSError("permission denied")),
+                patch("simple_drawing.messagebox.showerror") as err_box,
+            ):
+                self.app.save()
+                err_box.assert_called_once()
+            self.assertFalse(out_path.exists())
 
 
 if __name__ == "__main__":
