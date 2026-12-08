@@ -1,274 +1,165 @@
 # Simple Drawing App
 
-A beginner-friendly **desktop drawing application built with Python, Tkinter, and Pillow (PIL)**. The application provides a digital canvas where users can draw freehand, erase to transparency, create basic geometric shapes, pick pen and background colors from a quick palette or custom color dialog, adjust brush size, undo/redo edits, clear the canvas, and save artwork as PNG, JPEG, or BMP images.
+[![CI](https://github.com/asutoshsahu-dev/drawingapp-py/actions/workflows/ci.yml/badge.svg)](https://github.com/asutoshsahu-dev/drawingapp-py/actions/workflows/ci.yml)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](#technology-stack)
+[![Pillow](https://img.shields.io/badge/Pillow-RGBA%20Layering-blue)](#architecture--dual-surface-design)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> **Project type:** Python GUI / Desktop Application  
-> **Primary platform:** Windows 10 / Windows 11  
-> **Main file:** `Source/simple_drawing.py`
-
----
-
-## 1. Project Overview
-
-The **Simple Drawing App** is a graphical desktop application designed to demonstrate practical Python GUI programming, event-driven programming, mouse-event handling, canvas graphics, file handling, and layered image processing.
-
-The application uses **Tkinter** for the graphical user interface and live interactive canvas, while **Pillow (PIL)** maintains an in-memory RGBA drawing layer (`self.drawing_layer`) composited over the canvas background color (`self.bg_color`) for clean undo/redo history, non-destructive background color changes, and lossless image export.
-
-### Main features currently implemented
-
-- Freehand **Pencil** drawing
-- **Eraser** tool (erases strokes to transparency on the drawing layer and matches the active canvas background)
-- Geometric shape tools: **Line**, **Rectangle**, **Circle**, and **Triangle**
-- Live shape preview while dragging
-- **Quick 12-color swatch grid** with active swatch highlight, plus **Custom Pen Color** picker (`More...`)
-- **Canvas Background Color** picker (`Change BG`) that preserves existing strokes
-- Adjustable **Brush Size: 1–40 pixels** with preset buttons (`2px`, `5px`, `10px`, `20px`) and a live size preview dot
-- **Undo** (`Ctrl+Z`, up to 30 steps) and **Redo** (`Ctrl+Y` / `Ctrl+Shift+Z`)
-- **Clear Canvas** (`Ctrl+N`) with confirmation prompt when artwork exists
-- **Save Image** (`Ctrl+S`) to **PNG**, **JPEG** (`.jpg` / `.jpeg`), or **BMP**
-- Responsive canvas expansion on window resize (`<Configure>`)
-- Status bar showing active tool, brush size, pen color, and canvas background color
-- Windows DPI-awareness handling for sharp high-DPI rendering
+A lightweight, layered **Python desktop raster-drawing application (`Tkinter` + `Pillow`)** built around a **headless document/compositing core (`Source/canvas_engine.py`)** and a dual-surface `Tkinter` GUI (`Source/simple_drawing.py`), featuring non-destructive background switching, bounded `deque` undo/redo history, periodic canvas baking, and crash-safe atomic file exports.
 
 ---
 
-## 2. Technology Stack
+## Table of Contents
 
-| Technology / Module | Purpose |
-|---|---|
-| **Python 3.x** | Main programming language |
-| **Tkinter** | GUI window, buttons, canvas, dialogs, status bar |
-| **ttk** | Themed/modern Tkinter widgets (`clam` theme) |
-| **colorchooser** | Select custom pen and canvas background colors |
-| **filedialog** | Select save location, filename, and export format |
-| **messagebox** | Show confirmation, save success, and error dialogs |
-| **Pillow (PIL)** | `Image`, `ImageDraw`, and `ImageTk` for layered drawing, undo/redo, and export |
-| **ctypes** | Enable Windows DPI awareness |
-| **os / sys** | Path normalization, extension checks, and startup error handling |
+1. [Architecture & Dual-Surface Design](#architecture--dual-surface-design)
+2. [Engineering Trade-offs & Design Decisions](#engineering-trade-offs--design-decisions)
+3. [Repository Map](#repository-map)
+4. [Technology Stack](#technology-stack)
+5. [Setup, Test & Run](#setup-test--run)
+6. [Features & Keyboard Shortcuts](#features--keyboard-shortcuts)
+7. [Known Limitations & Roadmap](#known-limitations--roadmap)
+8. [License](#license)
 
-### Imports used by the project
+---
 
-```python
-import ctypes
-import os
-import sys
-import tkinter as tk
-from tkinter import colorchooser, filedialog, messagebox, ttk
-from PIL import Image, ImageDraw, ImageTk
+## Architecture & Dual-Surface Design
+
+```mermaid
+flowchart LR
+    UI["DrawingApp (Tkinter Canvas + Sidebar)"]
+    Engine["CanvasDocument (canvas_engine.py - Pure Python + Pillow)"]
+    Layer[("RGBA Transparent Layer (1600x1200+ Auto-Expanding)")]
+    History["Bounded History (deque maxlen=30 Undo/Redo)"]
+    Exporter["Atomic Exporter (mkstemp + os.replace)"]
+
+    UI -->|"Pointer Events / Shapes / Shortcuts"| Engine
+    Engine --> Layer
+    Engine --> History
+    Layer -->|"Composite over bg_color -> ImageTk"| UI
+    Engine -->|"PNG / JPEG / BMP"| Exporter
+```
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant TkCanvas as Tkinter Canvas
+    participant Doc as CanvasDocument (RGBA)
+    participant Disk as Filesystem
+
+    User->>TkCanvas: Drag with Pencil / Eraser
+    TkCanvas->>Doc: push_undo() -> snapshot (layer.copy(), bg_color)
+    loop Every pointer motion
+        TkCanvas->>TkCanvas: Draw immediate segment / preview
+        TkCanvas->>Doc: draw_stroke_segment() on transparent RGBA layer
+    end
+    alt Canvas items > 500
+        TkCanvas->>Doc: composite_rgb()
+        Doc-->>TkCanvas: Bake single ImageTk raster onto Canvas
+    end
+    User->>TkCanvas: Ctrl+S (Save Image)
+    TkCanvas->>Doc: export_image(path, view_w, view_h)
+    Doc->>Disk: Write temp file -> os.replace() atomic swap
 ```
 
 ---
 
-## 3. System Requirements
+## Engineering Trade-offs & Design Decisions
 
-### Software
-
-- Windows 10 or Windows 11 (also runs cross-platform where Python + Tkinter + Pillow are installed)
-- Python 3.x (tested with Python 3.15)
-- Visual Studio Code, PyCharm, or IDLE
-- Pillow (`Pillow>=13.0.0`, see `requirements.txt`)
-- Tkinter (bundled with standard Windows Python installations)
-
-### Hardware
-
-- Intel Core i3 or equivalent processor (or above)
-- Minimum 4 GB RAM
-- Around 100 MB free storage
-- Display resolution of 1366 × 768 or higher
-- Keyboard and mouse/touchpad
+| Subsystem | Design Choice | Rejected Alternative | Concrete Engineering Rationale |
+| :--- | :--- | :--- | :--- |
+| **Domain / UI Separation** | Extracted `CanvasDocument` and geometry helpers into headless `Source/canvas_engine.py` | Keeping Pillow math, undo state, and file I/O coupled inside `DrawingApp` | Allows pure unit testing (`test_canvas_engine.py`) without an X11 display while keeping `DrawingApp` focused strictly on Tk event binding and rendering. |
+| **Dual-Surface Rendering** | Live `tk.Canvas` strokes paired with a transparent Pillow `RGBA` layer composited over `bg_color` | Drawing directly onto an opaque `RGB` buffer or Tk canvas items alone | Enables true transparent erasing (`alpha = 0`), non-destructive canvas background changes without redrawing strokes, and pixel-accurate export. |
+| **Canvas Item Baking** | Periodic `_refresh_canvas_display()` bake when `len(canvas.find_all()) > 500` | Leaving thousands of vector stroke segments live on `tk.Canvas` | Prevents Tcl/Tk display-list frame drops during long freehand sessions while keeping drag latency instantaneous. |
+| **Bounded Undo / Redo** | `collections.deque(maxlen=30)` storing `(layer.copy(), bg_color)` snapshots | Unbounded snapshot lists or `list.pop(0)` | `O(1)` oldest-snapshot eviction caps memory usage cleanly on both `push_undo()` and `redo()` without stale canvas artifacts. |
+| **Crash-Safe Image Export** | Same-directory `tempfile.mkstemp` + explicit Pillow format + `os.replace()` swap | Direct `Image.save(target_path)` overwrite | Guarantees a failed write (e.g., disk full or permission error) never truncates an existing artwork file, and cleans up temporary files automatically. |
 
 ---
 
-## 4. Installation & Running
+## Repository Map
 
-### Option A: Using the included virtual environment (`.venv`)
-
-From the project root (`Simple Drawing App`):
-
-```powershell
-# Run directly using the project's virtual environment
-.venv\Scripts\python.exe Source\simple_drawing.py
+```text
+drawingapp-py/
+├── .github/workflows/ci.yml      # Ubuntu CI: bytecode check, headless engine tests, Xvfb UI tests
+├── Source/
+│   ├── canvas_engine.py          # Pure Python/Pillow layer engine, geometry math & atomic save
+│   └── simple_drawing.py         # Tkinter + ttk Desktop GUI & event bindings
+├── tests/
+│   ├── test_canvas_engine.py     # Headless unit tests (no display required)
+│   └── test_simple_drawing.py    # Tkinter widget, layout, shortcut & save integration tests
+├── .gitignore
+├── LICENSE                       # MIT License
+├── README.md
+└── requirements.txt              # Pillow >= 11.0.0
 ```
 
-Or activate `.venv` first:
+---
 
-```powershell
-.venv\Scripts\Activate.ps1
-python Source\simple_drawing.py
-```
+## Technology Stack
 
-### Option B: Fresh environment setup
+- **Language:** Python 3.11+ (`collections.deque`, `dataclasses`, `pathlib`, `ctypes` DPI guard on Windows)
+- **GUI Toolkit:** `Tkinter` + `ttk` (`clam` theme, cross-platform canvas & dialogs)
+- **Imaging:** `Pillow` (`Image`, `ImageDraw`, `ImageTk`)
+- **Testing & CI:** Standard-library `unittest` + `unittest.mock`, GitHub Actions (`ubuntu-latest` + `xvfb-run` + `python3-tk`)
 
-1. Verify Python and Tkinter:
+---
+
+## Setup, Test & Run
+
+### 1. Linux / macOS
 
 ```bash
-python --version
-python -m tkinter
+python3 -m venv .venv --system-site-packages
+.venv/bin/pip install -r requirements.txt
+
+# Run all 18 tests (4 headless engine + 14 Tkinter UI integration tests)
+.venv/bin/python -m unittest discover -s tests -v
+# On headless Linux servers without a display:
+xvfb-run -a .venv/bin/python -m unittest discover -s tests -v
+
+# Launch GUI
+.venv/bin/python Source/simple_drawing.py
 ```
 
-2. Create a virtual environment and install dependencies:
+### 2. Windows (PowerShell)
 
-```bash
+```powershell
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
-```
 
-3. Run the application:
+# Run all 18 tests
+.venv\Scripts\python.exe -m unittest discover -s tests -v
 
-```bash
+# Launch GUI
 .venv\Scripts\python.exe Source\simple_drawing.py
 ```
 
 ---
 
-## 5. How to Use the Application
+## Features & Keyboard Shortcuts
 
-### 5.1 Pencil & Eraser
-
-1. Select **Pencil** or **Eraser** in **Tools & Shapes**.
-2. Hold the left mouse button on the canvas and drag to draw or erase.
-3. Release the mouse button to finish the stroke.
-
-Because strokes live on a transparent RGBA layer (`self.drawing_layer`), **Eraser** clears pixels to `(0, 0, 0, 0)` on the image layer and paints `self.bg_color` on the live canvas—so changing the canvas background color later never leaves old eraser marks behind.
-
-### 5.2 Shapes
-
-Select **Line**, **Rectangle**, **Circle**, or **Triangle** in **Tools & Shapes**:
-
-1. Press the left mouse button at the starting point.
-2. Drag to preview the shape live on the canvas.
-3. Release the mouse button to commit the shape to the drawing layer.
-
-### 5.3 Colors
-
-- Click any color in the **6 × 2 Quick Color Palette** to switch pen color immediately.
-- Click **More...** to open the full color picker dialog.
-- Click **Change BG** to change the canvas background color without erasing your existing artwork.
-
-### 5.4 Brush Size
-
-- Use the **Brush Size** slider (**1–40 px**) or click preset buttons (**2px**, **5px**, **10px**, **20px**).
-- The circular preview updates immediately to reflect the active size and color (or background color when Eraser is selected).
-
-### 5.5 Undo, Redo, Clear, and Save
+- **Tools:** Freehand `Pencil`, transparency `Eraser`, and live-preview `Line`, `Rectangle`, `Circle`, and `Triangle`.
+- **Palette & Canvas:** 12-swatch quick grid with active sink highlight, custom pen color dialog (`More...`), non-destructive `Canvas BG` color switcher (`Change BG`), and `1–40 px` brush slider + presets (`2px`, `5px`, `10px`, `20px`) with live preview.
+- **Responsive Buffer:** Automatic `RGBA` backing expansion (`+400 px` padding) when resizing the window so expanded strokes and undo snapshots never crop.
+- **Shortcuts:**
 
 | Action | Button / Shortcut | Behavior |
-|---|---|---|
-| **Undo** | `↺ Undo` / `Ctrl+Z` | Reverts up to 30 recent strokes, shapes, clears, or background changes |
-| **Redo** | `↻ Redo` / `Ctrl+Y` or `Ctrl+Shift+Z` | Re-applies undone actions |
-| **Clear Canvas** | `Clear Canvas (Ctrl+N)` / `Ctrl+N` | Prompts for confirmation when artwork exists, pushes an undo step, and clears the layer |
-| **Save Image** | `Save Image (Ctrl+S)` / `Ctrl+S` | Composites the drawing layer onto the canvas background and saves as PNG, JPEG, or BMP |
+| :--- | :--- | :--- |
+| **Save Image** | `Save Image (Ctrl+S)` / `Ctrl+S` | Composites transparent layer over `bg_color` and saves atomically as `.png`, `.jpg`/`.jpeg`, or `.bmp` (`.png` fallback for unknown extensions) |
+| **Undo** | `↺ Undo` / `Ctrl+Z` | Restores prior layer & background snapshot (up to `30` steps) |
+| **Redo** | `↻ Redo` / `Ctrl+Y` or `Ctrl+Shift+Z` | Re-applies undone snapshot cleanly |
+| **Cancel Shape** | `Esc` | Cancels an active shape drag preview without polluting undo history |
+| **Clear Canvas** | `Clear Canvas (Ctrl+N)` / `Ctrl+N` | Prompts confirmation only when artwork exists, pushes undo snapshot, and clears |
 
 ---
 
-## 6. Interface Layout
+## Known Limitations & Roadmap
 
-```text
-+-----------------------------------------------------------------------+
-|                           Drawing Canvas                              |
-|                                               +---------------------+ |
-|                                               | File & Actions      | |
-|                                               |  Save Image (Ctrl+S)| |
-|                                               |  Undo | Redo        | |
-|                                               |  Clear Canvas       | |
-|                                               +---------------------+ |
-|                                               | Tools & Shapes      | |
-|                                               |  Pencil | Eraser    | |
-|                                               |  Line   | Rectangle | |
-|                                               |  Circle | Triangle  | |
-|                                               +---------------------+ |
-|                                               | Colors              | |
-|                                               |  Active Pen | More  | |
-|                                               |  [6x2 Color Grid]   | |
-|                                               |  Canvas BG | Change | |
-|                                               +---------------------+ |
-|                                               | Brush Size          | |
-|                                               |  Size: 3px  (dot)   | |
-|                                               |  [2px][5px][10][20] | |
-|                                               |  [====Slider 1-40=] | |
-|                                               +---------------------+ |
-+-----------------------------------------------------------------------+
-| Tool: Pencil  |  Size: 3px  |  Pen: #000000  |  Canvas: #ffffff       |
-+-----------------------------------------------------------------------+
-```
-
-The default window opens at **1060 × 700** pixels with a flexible drawing canvas on the left, a fixed **250 px** sidebar on the right, and a bottom status bar.
+- **Snapshot Memory Footprint:** Each `RGBA` snapshot at `1600×1200` uses ~`7.7 MiB` (~`230 MiB` at full `30`-step history); a future optimization would store dirty-region diffs or command-log deltas instead of full-frame copies.
+- **Single Drawing Layer:** Currently maintains one active foreground `RGBA` layer plus `bg_color`; multi-layer visibility/blending is left for future work.
+- **Save-Only Workflow:** Supports lossless/compressed export (`PNG`, `JPEG`, `BMP`), while opening existing images into the canvas is not yet implemented.
 
 ---
-
-## 7. Architecture & How the Code Works
-
-The application is implemented in [`Source/simple_drawing.py`](Source/simple_drawing.py) via `DrawingApp`:
-
-- **Dual-Surface Design (Tkinter Canvas + Pillow RGBA Layer)**:
-  - Interactive previews and freehand drag segments render immediately on `tk.Canvas` for responsive feedback.
-  - Every committed stroke and shape is also drawn onto `self.drawing_layer` (`Image.new("RGBA", (self.width, self.height), (0, 0, 0, 0))`) via `ImageDraw.Draw`.
-  - `_refresh_canvas_display()` composites `self.drawing_layer` onto `self.bg_color` and displays the result as an `ImageTk.PhotoImage`, keeping screen output and exported files consistent.
-- **Undo / Redo Stack**:
-  - `_push_undo()` snapshots `(self.drawing_layer.copy(), self.bg_color)` up to `MAX_UNDO_STEPS = 30`.
-  - `_restore_snapshot()` restores both the transparent layer (preserving expanded canvas dimensions if resized) and `self.bg_color`.
-- **Mouse Event Lifecycle**:
-  - `<Button-1>` -> `start()`: records `start_x`, `start_y`, `last_x`, `last_y` and starts freehand drawing if Pencil/Eraser is active.
-  - `<B1-Motion>` -> `drag()`: draws continuous segments for Pencil/Eraser or updates temporary `self.preview` items for shapes.
-  - `<ButtonRelease-1>` -> `release()`: commits finished shapes onto `self.drawing_layer`, refreshes the canvas display, and resets interaction coordinates.
-- **Dynamic Resize Handling**:
-  - `<Configure>` -> `_on_canvas_resize()` calls `_ensure_layer_size()` to expand `self.drawing_layer` cleanly whenever the window grows beyond the current buffer dimensions.
-
----
-
-## 8. Project File Structure
-
-```text
-Simple Drawing App/
-├── .vscode/
-│   └── settings.json          # VS Code workspace settings (interpreter + spellcheck)
-├── Docs/                      # Academic project report, synopsis, and slides
-├── Notice/                    # Academic notices and grouping PDFs
-├── Source/
-│   └── simple_drawing.py      # Main application source code
-├── tests/
-│   └── test_simple_drawing.py # Automated unit and UI regression tests
-├── .gitignore
-├── cspell.json                # Project-wide Code Spell Checker configuration
-├── README.md                  # Root project documentation
-└── requirements.txt           # Python package dependencies
-```
-
----
-
-## 9. Testing
-
-Run the automated test suite using the project's virtual environment:
-
-```powershell
-.venv\Scripts\python.exe -m unittest discover -s tests -v
-```
-
----
-
-## 10. Troubleshooting
-
-- **`[Error] 'Pillow' is not installed`**: Run `.venv\Scripts\python.exe -m pip install -r requirements.txt` (or `python -m pip install Pillow`).
-- **`python` is not recognized**: Use `py Source\simple_drawing.py` or `.venv\Scripts\python.exe Source\simple_drawing.py`.
-- **Tkinter does not open**: Run `python -m tkinter` to confirm your Python installation includes Tk GUI support.
-- **VS Code shows spellcheck notices (`cSpell`)**: `cspell.json` at the repository root and `.vscode/settings.json` configure the project's Tkinter/Pillow/Windows dictionary words automatically.
-
----
-
-## 11. Interview / Viva Quick Reference
-
-- **GUI Toolkit**: `Tkinter` + `ttk` (`clam` theme) for cross-platform controls and interactive `Canvas`.
-- **Image Processing**: `Pillow` (`Image`, `ImageDraw`, `ImageTk`) for the transparent RGBA drawing layer, compositing, and exporting PNG/JPEG/BMP files.
-- **Event-Driven Model**: Mouse events (`<Button-1>`, `<B1-Motion>`, `<ButtonRelease-1>`), resize event (`<Configure>`), and keyboard shortcuts (`Ctrl+S`, `Ctrl+Z`, `Ctrl+Y`, `Ctrl+Shift+Z`, `Ctrl+N`).
-- **Undo/Redo**: Snapshot stack storing copies of the transparent drawing layer and background color (up to 30 steps).
-- **DPI Awareness**: `ctypes.windll.shcore.SetProcessDpiAwareness(1)` (with `SetProcessDPIAware()` fallback) prevents blurry Windows DPI scaling.
-
----
-
-## 12. Academic Project Information
-
-The supplied documents under `Docs/` and `Notice/` identify the project as **Simple Drawing App**, a BCA project developed using Python, Tkinter, and Pillow, with **Mr. Saumya Ranjan Pradhan** and **Mr. Swastik Ranjan Sahoo** listed as guides.
 
 ## License
 
-No explicit software license is specified in the supplied project documents. Add a license file before distributing the project publicly if one is required.
+Licensed under the [MIT License](LICENSE).
