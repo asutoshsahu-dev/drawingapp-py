@@ -1,0 +1,13 @@
+.git/
+.github/
+.venv/
+.vscode/
+__pycache__/
+Docs/
+Notice/
+Source/
+tests/
+cspell.json
+LICENSE
+requirements.txt
+README.md
