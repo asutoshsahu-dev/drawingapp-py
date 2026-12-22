@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Simple Drawing App — Live Web Demo</title>
+  <meta
+    name="description"
+    content="Interactive browser demo of the Simple Drawing App (Python, Tkinter &amp; Pillow). Draw freehand, erase to transparency, create geometric shapes, customize colors and brush size, undo/redo up to 30 steps, and export as PNG, JPEG, or BMP."
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230d47a1'/%3E%3Cpath d='M9 23l1.2-4.6L20.4 8.2a1.8 1.8 0 012.6 0l.8.8a1.8 1.8 0 010 2.6L13.6 21.8 9 23z' fill='%23ffffff'/%3E%3C/svg%3E"
+  />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+          </svg>
+        </span>
+        <div class="brand-text">
+          <h1>Simple Drawing App</h1>
+          <span class="demo-badge">Web Demo of Python / Tkinter App</span>
+        </div>
+      </div>
+
+      <nav class="header-actions" aria-label="Project links and help">
+        <button type="button" class="header-link" id="open-shortcuts-btn" aria-haspopup="dialog">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="16" rx="2" />
+            <path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10" />
+          </svg>
+          <span>Shortcuts</span>
+        </button>
+        <a
+          class="header-link"
+          href="https://github.com/asutoshsahu-dev/drawingapp-py/blob/main/Source/simple_drawing.py"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m16 18 6-6-6-6" />
+            <path d="m8 6-6 6 6 6" />
+          </svg>
+          <span>Python Source</span>
+        </a>
+      </nav>
+    </header>
+
+    <main class="workspace">
+      <section class="canvas-stage" aria-label="Drawing canvas area">
+        <canvas
+          id="drawing-canvas"
+          role="img"
+          aria-label="Interactive drawing canvas. Click and drag to draw with the selected tool."
+        ></canvas>
+      </section>
+
+      <aside class="sidebar" aria-label="Drawing controls">
+        <section class="panel" aria-labelledby="heading-actions">
+          <h2 class="panel-title" id="heading-actions">File &amp; Actions</h2>
+          <div class="stack-xs">
+            <button type="button" class="btn btn-primary" id="save-btn">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" x2="12" y1="15" y2="3" />
+              </svg>
+              <span>Save Image</span>
+              <span class="shortcut-hint">(Ctrl+S)</span>
+            </button>
+
+            <div class="row-2">
+              <button type="button" class="btn" id="undo-btn" disabled title="Undo (Ctrl+Z)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 7v6h6" />
+                  <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+                </svg>
+                <span>Undo</span>
+              </button>
+              <button type="button" class="btn" id="redo-btn" disabled title="Redo (Ctrl+Y)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 7v6h-6" />
+                  <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13" />
+                </svg>
+                <span>Redo</span>
+              </button>
+            </div>
+
+            <button type="button" class="btn btn-danger" id="clear-btn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 6h18" />
+                <path d="M8 6V4h8v2" />
+                <path d="M19 6l-1 14H6L5 6" />
+              </svg>
+              <span>Clear Canvas</span>
+              <span class="shortcut-hint">(Ctrl+N)</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="heading-tools">
+          <h2 class="panel-title" id="heading-tools">Tools &amp; Shapes</h2>
+          <div class="tools-grid" role="radiogroup" aria-labelledby="heading-tools" id="tools-group">
+            <button type="button" class="tool-btn" role="radio" aria-checked="true" data-tool="Pencil">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+              </svg>
+              <span>Pencil</span>
+            </button>
+            <button type="button" class="tool-btn" role="radio" aria-checked="false" data-tool="Eraser">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" />
+                <path d="M22 21H7" />
+                <path d="m5 11 9 9" />
+              </svg>
+              <span>Eraser</span>
+            </button>
+            <button type="button" class="tool-btn" role="radio" aria-checked="false" data-tool="Line">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <line x1="5" y1="19" x2="19" y2="5" />
+              </svg>
+              <span>Line</span>
+            </button>
+            <button type="button" class="tool-btn" role="radio" aria-checked="false" data-tool="Rectangle">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+                <rect x="4" y="6" width="16" height="12" rx="1" />
+              </svg>
+              <span>Rectangle</span>
+            </button>
+            <button type="button" class="tool-btn" role="radio" aria-checked="false" data-tool="Circle">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="8" />
+              </svg>
+              <span>Circle</span>
+            </button>
+            <button type="button" class="tool-btn" role="radio" aria-checked="false" data-tool="Triangle">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="12 4 20 19 4 19" />
+              </svg>
+              <span>Triangle</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="heading-colors">
+          <h2 class="panel-title" id="heading-colors">Colors</h2>
+          <div class="color-row">
+            <div class="color-meta">
+              <span class="color-label">Active Pen</span>
+              <span class="color-chip" id="pen-swatch" aria-hidden="true"></span>
+              <span class="hex-readout" id="pen-hex">#000000</span>
+            </div>
+            <label class="btn btn-compact color-picker-trigger">
+              <span>More...</span>
+              <input
+                type="color"
+                id="pen-color-input"
+                class="color-picker-input"
+                value="#000000"
+                aria-label="Choose custom pen color"
+              />
+            </label>
+          </div>
+
+          <div class="palette-grid" id="palette-grid" role="group" aria-label="Quick color palette"></div>
+
+          <div class="color-row">
+            <div class="color-meta">
+              <span class="color-label">Canvas BG</span>
+              <span class="color-chip" id="bg-swatch" aria-hidden="true"></span>
+              <span class="hex-readout" id="bg-hex">#ffffff</span>
+            </div>
+            <label class="btn btn-compact color-picker-trigger">
+              <span>Change BG</span>
+              <input
+                type="color"
+                id="bg-color-input"
+                class="color-picker-input"
+                value="#ffffff"
+                aria-label="Choose canvas background color"
+              />
+            </label>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="heading-brush">
+          <h2 class="panel-title" id="heading-brush">Brush Size</h2>
+          <div class="brush-header">
+            <span class="brush-readout" id="size-label">Size: 3px</span>
+            <canvas
+              id="size-preview-canvas"
+              class="brush-preview-canvas"
+              width="44"
+              height="44"
+              aria-hidden="true"
+            ></canvas>
+          </div>
+
+          <div class="preset-row" id="preset-row" role="group" aria-label="Brush size presets"></div>
+
+          <label for="size-slider" class="sr-only">Brush size in pixels (1 to 40)</label>
+          <input
+            type="range"
+            id="size-slider"
+            class="size-slider"
+            min="1"
+            max="40"
+            step="1"
+            value="3"
+          />
+        </section>
+      </aside>
+    </main>
+
+    <footer class="status-bar">
+      <div class="status-summary" id="status-summary">
+        Tool: Pencil  |  Size: 3px  |  Pen: #000000  |  Canvas: #ffffff
+      </div>
+      <div class="status-right">
+        <span class="coords-readout" id="coords-readout" aria-hidden="true"></span>
+      </div>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Save Image Dialog -->
+  <dialog class="modal" id="save-dialog" aria-labelledby="save-dialog-title">
+    <form id="save-form" method="dialog">
+      <div class="modal-header">
+        <h2 id="save-dialog-title">Save Drawing</h2>
+        <button type="button" class="modal-close" data-close-dialog aria-label="Close save dialog">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="preview-frame">
+          <canvas id="export-preview-canvas" width="320" height="160" aria-label="Preview of exported drawing"></canvas>
+          <span class="preview-meta" id="export-dimensions">800 × 600 px</span>
+        </div>
+
+        <div class="field">
+          <label for="export-filename">File name</label>
+          <input type="text" id="export-filename" value="drawing" autocomplete="off" />
+          <span class="filename-preview" id="export-filename-preview">Downloads as: drawing.png</span>
+        </div>
+
+        <div class="field">
+          <label for="export-format">Format</label>
+          <select id="export-format">
+            <option value="png">PNG Image (*.png)</option>
+            <option value="jpg">JPEG Image (*.jpg)</option>
+            <option value="bmp">BMP Image (*.bmp)</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-close-dialog>Cancel</button>
+        <button type="submit" class="btn btn-primary">Download</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Confirm Clear Dialog -->
+  <dialog class="modal" id="clear-dialog" aria-labelledby="clear-dialog-title">
+    <div class="modal-header">
+      <h2 id="clear-dialog-title">Clear Canvas</h2>
+      <button type="button" class="modal-close" data-close-dialog aria-label="Close clear dialog">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p>Are you sure you want to clear the canvas? You can still press Undo (Ctrl+Z) afterward to restore your artwork.</p>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn" data-close-dialog>Cancel</button>
+      <button type="button" class="btn btn-danger-solid" id="confirm-clear-btn">Clear Canvas</button>
+    </div>
+  </dialog>
+
+  <!-- Keyboard Shortcuts Dialog -->
+  <dialog class="modal" id="shortcuts-dialog" aria-labelledby="shortcuts-dialog-title">
+    <div class="modal-header">
+      <h2 id="shortcuts-dialog-title">Keyboard Shortcuts</h2>
+      <button type="button" class="modal-close" data-close-dialog aria-label="Close shortcuts dialog">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <table class="shortcut-table">
+        <tbody>
+          <tr><td>Undo last step (up to 30)</td><td><kbd>Ctrl</kbd> + <kbd>Z</kbd></td></tr>
+          <tr><td>Redo undone step</td><td><kbd>Ctrl</kbd> + <kbd>Y</kbd> or <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd></td></tr>
+          <tr><td>Save image (PNG / JPEG / BMP)</td><td><kbd>Ctrl</kbd> + <kbd>S</kbd></td></tr>
+          <tr><td>Clear canvas</td><td><kbd>Ctrl</kbd> + <kbd>N</kbd></td></tr>
+          <tr><td>Cancel active shape drag</td><td><kbd>Esc</kbd></td></tr>
+        </tbody>
+      </table>
+      <p>On macOS, use <kbd>Cmd</kbd> in place of <kbd>Ctrl</kbd>. Note: some browsers reserve <kbd>Ctrl+N</kbd> for opening a new window.</p>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-primary" data-close-dialog>Done</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
