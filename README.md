@@ -1,6 +1,6 @@
 # Simple Drawing App
 
-[![Live Web Demo](https://img.shields.io/badge/Live%20Demo-Vercel-000000?logo=vercel)](https://simple-drawing-app-mauve.vercel.app)
+[![Live Web Demo](https://img.shields.io/badge/Live%20Demo-Vercel-000000?logo=vercel)](https://python-drawing-app.vercel.app)
 [![CI](https://github.com/asutoshsahu-dev/drawingapp-py/actions/workflows/ci.yml/badge.svg)](https://github.com/asutoshsahu-dev/drawingapp-py/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](#technology-stack)
 [![Pillow](https://img.shields.io/badge/Pillow-RGBA%20Layering-blue)](#architecture--dual-surface-design)
@@ -10,7 +10,7 @@ A lightweight, layered **Python desktop raster-drawing application (`Tkinter` + 
 
 A zero-build **browser mirror ([`web/`](web/index.html))** is also deployed on Vercel so anyone (including recruiters/HR) can test the app instantly with no installation:
 
-**Live Web Demo:** https://simple-drawing-app-mauve.vercel.app
+**Live Web Demo:** https://python-drawing-app.vercel.app
 
 ---
 
@@ -31,7 +31,7 @@ A zero-build **browser mirror ([`web/`](web/index.html))** is also deployed on V
 
 ## Live Web Demo (Vercel)
 
-- **URL:** https://simple-drawing-app-mauve.vercel.app (publicly accessible, zero login required)
+- **URL:** https://python-drawing-app.vercel.app (publicly accessible, zero login required)
 - **Feature Parity:** Freehand `Pencil`, transparent `Eraser` (`destination-out`), live-preview `Line`, `Rectangle`, `Circle`, and `Triangle`, 12-swatch palette + custom pen picker, non-destructive `Canvas BG` switcher, `1–40 px` brush slider + presets (`2px`, `5px`, `10px`, `20px`) + preview dot, 30-step Undo/Redo (using cropped tight-bounds snapshots), Clear confirmation dialog, keyboard shortcuts (`Ctrl`/`Cmd` + `Z`/`Y`/`Shift+Z`/`S`/`N`, `Esc`), and client-side **PNG / JPEG / BMP** export with live preview thumbnail.
 - **How the web demo is structured:**
   - [`web/drawing-core.js`](web/drawing-core.js) — pure, DOM-free helpers (palette/presets, color normalization, brush clamping, filename sanitization, shape bounds & triangle geometry, `+400 px` expansion math, opaque alpha bounding-box detection, 30-step history manager, and a 24-bit uncompressed Windows BMP encoder with bottom-up BGR scanlines and 4-byte row padding).
