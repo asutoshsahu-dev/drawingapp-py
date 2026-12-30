@@ -114,7 +114,7 @@ sequenceDiagram
 
 ```text
 drawingapp-py/
-├── .github/workflows/ci.yml      # Ubuntu CI: bytecode check, headless engine tests, Xvfb UI tests
+├── .github/workflows/ci.yml      # Ubuntu CI: Python bytecode/engine/Xvfb UI tests + Node web tests
 ├── Source/
 │   ├── canvas_engine.py          # Pure Python/Pillow layer engine, geometry math & atomic save
 │   └── simple_drawing.py         # Tkinter + ttk Desktop GUI & event bindings
@@ -145,7 +145,7 @@ drawingapp-py/
 - **Imaging:** `Pillow` (`Image`, `ImageDraw`, `ImageTk`) — `Pillow>=11.0.0` in [`requirements.txt`](requirements.txt)
 - **Desktop Testing & CI:** Standard-library `unittest` + `unittest.mock`, GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml): `ubuntu-latest` + `xvfb-run` + `python3-tk`)
 - **Web Demo:** Zero-build HTML5 `<canvas>`, CSS3 custom properties, JavaScript ES modules, hosted on Vercel
-- **Web Core Tests:** Node.js 20+ built-in test runner (`node:test` + `node:assert/strict`)
+- **Web Core Tests:** Node.js 20+ built-in test runner (`node:test` + `node:assert/strict`, run in [CI](.github/workflows/ci.yml))
 
 ---
 
